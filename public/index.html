@@ -20,9 +20,8 @@
         #playBtn { 
             padding: 15px 50px; background: #00ff88; border: none; font-weight: bold; 
             cursor: pointer; border-radius: 10px; font-size: 20px; margin-top: 20px;
-            box-shadow: 0 0 15px #00ff88; transition: 0.2s;
+            box-shadow: 0 0 15px #00ff88;
         }
-        #playBtn:active { transform: scale(0.9); }
 
         /* HUD */
         #hud { position: absolute; top: 10px; left: 20px; color: white; text-shadow: 2px 2px #000; pointer-events: none; z-index: 10; display: none; }
@@ -58,9 +57,8 @@
         .shift-btn { 
             width: 70px; height: 55px; background: rgba(0,0,0,0.8); border: 2px solid #00f2ff; 
             border-radius: 10px; color: white; font-weight: bold; pointer-events: auto;
-            display: flex; justify-content: center; align-items: center; transition: 0.1s;
+            display: flex; justify-content: center; align-items: center;
         }
-        .shift-btn:active { transform: translateY(4px); background: #00f2ff; color: #000; }
 
         #startBtn { position: absolute; top: 20px; right: 20px; padding: 12px 20px; background: #ff0044; color: white; border: none; border-radius: 8px; font-weight: bold; display: none; z-index: 20;}
 
@@ -115,12 +113,16 @@
         <div class="btn" id="upBtn">GAS</div>
     </div>
 
-    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
     <script type="module">
         import * as THREE from 'https://cdn.skypack.dev/three@0.136.0';
 
+        // --- KONEKSI KE SERVER (Penting agar jumpa orang!) ---
         let socket;
-        try { socket = io(); } catch(e) { console.warn("Offline Mode."); }
+        // Ganti URL di bawah ini dengan URL server Railway/Render kamu nanti
+        socket = io("https://your-socket-server.up.railway.app", {
+            transports: ['websocket']
+        });
 
         let audioCtx, osc, gain, engineOn = false;
         let money = 0, engineLevel = 1, turboLevel = 1;
@@ -148,7 +150,7 @@
             gain.gain.setValueAtTime(0, audioCtx.currentTime);
         }
 
-        // WORLD & LIGHTING
+        // WORLD
         scene.add(new THREE.AmbientLight(0xffffff, 0.6));
         const sun = new THREE.DirectionalLight(0xffffff, 1.2);
         sun.position.set(50, 100, 50);
@@ -156,9 +158,9 @@
         scene.add(sun);
 
         const road = new THREE.Mesh(new THREE.PlaneGeometry(50, 100000), new THREE.MeshPhongMaterial({color: 0x222222}));
-        road.rotation.x = -Math.PI / 2; road.receiveShadow = true; scene.add(road);
+        road.rotation.x = -Math.PI / 2; scene.add(road);
 
-        // FUNGSI NAMETAG BIAR KELIHTAN ORANG LAIN
+        // FUNGSI NAMETAG
         function createNameTag(name) {
             const canvas = document.createElement('canvas');
             const ctx = canvas.getContext('2d');
@@ -166,13 +168,13 @@
             ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
             if(ctx.roundRect) ctx.roundRect(0, 0, 512, 128, 20); else ctx.rect(0,0,512,128);
             ctx.fill();
-            ctx.font = 'bold 60px Segoe UI';
+            ctx.font = 'bold 58px Arial';
             ctx.fillStyle = '#00f2ff';
             ctx.textAlign = 'center';
             ctx.fillText(name, 256, 85);
             const texture = new THREE.CanvasTexture(canvas);
             const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
-            sprite.scale.set(4.5, 1.1, 1);
+            sprite.scale.set(4, 1, 1);
             sprite.position.y = 3.0; 
             return sprite;
         }
@@ -183,10 +185,7 @@
             body.position.y = 0.5; body.castShadow = true; carGroup.add(body);
             const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.6, 1.6), new THREE.MeshPhongMaterial({color: 0x0a0a0a}));
             cabin.position.set(0, 0.9, -0.4); carGroup.add(cabin);
-            const spoiler = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.1, 0.9), new THREE.MeshPhongMaterial({color: parseInt(color)}));
-            spoiler.position.set(0, 1.2, -1.7); carGroup.add(spoiler);
             
-            // Pasang Nametag di atas mobil
             carGroup.add(createNameTag(name));
 
             const wGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.45, 16);
@@ -199,8 +198,7 @@
 
         let myCar;
         document.getElementById('playBtn').onclick = () => {
-            const inputVal = document.getElementById('username').value.trim();
-            const finalName = inputVal !== "" ? inputVal : "Player_" + Math.floor(Math.random()*99);
+            const name = document.getElementById('username').value || "Vanz_" + Math.floor(Math.random()*99);
             const color = document.getElementById('carColor').value;
             
             document.getElementById('login-screen').style.display = 'none';
@@ -210,18 +208,16 @@
             document.getElementById('shifterUI').style.display = 'flex';
             document.getElementById('controlsUI').style.display = 'block';
             
-            myCar = createCarMesh(finalName, color);
+            myCar = createCarMesh(name, color);
             scene.add(myCar);
             isRacing = true;
 
-            if(socket) socket.emit('joinGame', { name: finalName, color });
+            socket.emit('joinGame', { name, color });
         };
 
-        // PHYSICS & SYSTEM
+        // PHYSICS
         let speed = 0, rotation = 0, gear = 1, rpm = 50;
-        const gearNames = ["R", "N", "1", "2", "3", "4", "5"];
         const gearTopSpeed = [-0.5, 0, 0.4, 0.9, 1.6, 2.5, 4.5]; 
-        const gearTorque = [0.005, 0, 0.012, 0.010, 0.007, 0.004, 0.0015];
         const input = { gas: false, brake: false, l: false, r: false };
 
         const bind = (id, k) => {
@@ -231,28 +227,13 @@
         };
         bind('upBtn', 'gas'); bind('downBtn', 'brake'); bind('leftBtn', 'l'); bind('rightBtn', 'r');
 
-        document.getElementById('shiftUp').onclick = () => { if(gear < 6) { gear++; updateUI(); }};
-        document.getElementById('shiftDown').onclick = () => { if(gear > 0) { gear--; updateUI(); }};
-        function updateUI() { document.getElementById('gearDisplay').innerText = "GEAR: " + gearNames[gear]; }
+        document.getElementById('shiftUp').onclick = () => { if(gear < 6) gear++; document.getElementById('gearDisplay').innerText = "GEAR: " + gear; };
+        document.getElementById('shiftDown').onclick = () => { if(gear > 0) gear--; document.getElementById('gearDisplay').innerText = "GEAR: " + gear; };
 
         document.getElementById('startBtn').onclick = function() {
             initAudio(); engineOn = !engineOn;
             this.innerText = engineOn ? "RUNNING" : "OFF";
             this.style.background = engineOn ? "#00ff88" : "#ff0044";
-            if(gain) gain.gain.setTargetAtTime(engineOn ? 0.2 : 0, audioCtx.currentTime, 0.1);
-        };
-
-        window.toggleBengkel = () => {
-            const m = document.getElementById('bengkel-menu');
-            m.style.display = (m.style.display === 'block') ? 'none' : 'block';
-            document.getElementById('b-money').innerText = Math.floor(money);
-        };
-
-        window.upgrade = (type) => {
-            if(type === 'engine' && money >= 1000) { money -= 1000; engineLevel += 0.2; alert("Engine Up!"); }
-            else if(type === 'turbo' && money >= 2500) { money -= 2500; turboLevel += 0.3; alert("Turbo Up!"); }
-            else alert("Duit Kurang!");
-            document.getElementById('b-money').innerText = Math.floor(money);
         };
 
         function animate() {
@@ -261,69 +242,52 @@
 
             if (engineOn) {
                 if (input.gas) {
-                    if (gear === 1) rpm += 15;
-                    else {
-                        let target = 60 + (Math.abs(speed) / (Math.abs(gearTopSpeed[gear])*engineLevel || 1)) * 240;
-                        if (rpm < target + 30) rpm += (10 / (gear || 1));
-                    }
-                } else {
-                    let coast = 50 + (Math.abs(speed) * 45);
-                    rpm = rpm > coast ? rpm - 4 : rpm - 1;
-                }
-                if (rpm > 320) rpm = 300 + Math.random()*15;
-                rpm = Math.max(50, rpm);
-
-                if (input.gas) {
                     let tSpeed = gearTopSpeed[gear] * turboLevel;
-                    let tTorque = gearTorque[gear] * engineLevel;
-                    if (gear === 0 && speed > tSpeed) speed -= tTorque;
-                    else if (gear > 1 && speed < tSpeed) speed += tTorque;
-                    if (Math.abs(speed) > 0.2) { money += 0.1; document.getElementById('money-display').innerText = "💰 " + Math.floor(money); }
+                    if (speed < tSpeed) speed += 0.01 * engineLevel;
+                    money += 0.05;
+                    document.getElementById('money-display').innerText = "💰 " + Math.floor(money);
                 } else if (input.brake) speed *= 0.94;
                 else speed *= 0.99;
 
-                const turn = 0.035 * (Math.abs(speed) > 1.5 ? 0.5 : Math.abs(speed) + 0.1);
-                if (input.l) rotation += turn * (speed >= 0 ? 1 : -1);
-                if (input.r) rotation -= turn * (speed >= 0 ? 1 : -1);
+                if (input.l) rotation += 0.03;
+                if (input.r) rotation -= 0.03;
 
                 myCar.position.x += Math.sin(rotation) * speed;
                 myCar.position.z += Math.cos(rotation) * speed;
                 myCar.rotation.y = rotation;
                 
-                if(socket && socket.connected) socket.emit('move', { x: myCar.position.x, z: myCar.position.z, rot: myCar.rotation.y });
-                if(osc) osc.frequency.setTargetAtTime(rpm * 1.1, audioCtx.currentTime, 0.08);
+                // Kirim posisi ke server
+                socket.emit('move', { x: myCar.position.x, z: myCar.position.z, rot: myCar.rotation.y });
             }
 
-            document.getElementById('rpm-bar').style.width = Math.min((rpm/320)*100, 100) + "%";
             document.getElementById('speedo').innerText = Math.round(Math.abs(speed) * 115) + " KM/H";
             
-            const camPos = new THREE.Vector3(0, 5, -12).applyQuaternion(myCar.quaternion);
-            camera.position.lerp(myCar.position.clone().add(camPos), 0.1);
+            camera.position.lerp(myCar.position.clone().add(new THREE.Vector3(0, 5, -12).applyQuaternion(myCar.quaternion)), 0.1);
             camera.lookAt(myCar.position);
             renderer.render(scene, camera);
         }
         animate();
 
-        if(socket) {
-            socket.on('updatePlayers', (players) => {
-                Object.keys(players).forEach(id => {
-                    if(id !== socket.id && !otherPlayers[id]) {
-                        otherPlayers[id] = createCarMesh(players[id].name, players[id].color);
-                        scene.add(otherPlayers[id]);
-                    }
-                });
-            });
-            socket.on('playerMoved', (data) => {
-                if(otherPlayers[data.id]) {
-                    otherPlayers[data.id].position.set(data.x, 0, data.z);
-                    otherPlayers[data.id].rotation.y = data.rot;
+        // LISTENER PLAYER LAIN
+        socket.on('updatePlayers', (players) => {
+            Object.keys(players).forEach(id => {
+                if(id !== socket.id && !otherPlayers[id]) {
+                    otherPlayers[id] = createCarMesh(players[id].name, players[id].color);
+                    scene.add(otherPlayers[id]);
                 }
             });
-        }
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        socket.on('playerMoved', (data) => {
+            if(otherPlayers[data.id]) {
+                otherPlayers[data.id].position.set(data.x, 0, data.z);
+                otherPlayers[data.id].rotation.y = data.rot;
+            }
+        });
+        socket.on('playerDisconnected', (id) => {
+            if(otherPlayers[id]) {
+                scene.remove(otherPlayers[id]);
+                delete otherPlayers[id];
+            }
         });
     </script>
 </body>
